@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import mGBA from '@thenick775/mgba-wasm'
+import { memoryBridge } from '../emu/memoryBridge'
 
 // "Emu" is simply the emulator object we get back from the package.
 type Emu = Awaited<ReturnType<typeof mGBA>>
@@ -33,8 +34,7 @@ function getEmulator(canvas: HTMLCanvasElement): Promise<Emu> {
 }
 
 /** A short "fingerprint" of the game file, so two players can tell if they have the same version. */
-async function fingerprintOf(file: File): Promise<string> {
-  const bytes = await file.arrayBuffer()
+async function fingerprintOf(bytes: ArrayBuffer): Promise<string> {
   if (globalThis.crypto?.subtle) {
     const digest = await crypto.subtle.digest('SHA-256', bytes)
     return Array.from(new Uint8Array(digest))
@@ -74,6 +74,9 @@ export function useEmulator(canvasRef: RefObject<HTMLCanvasElement | null>) {
   const [romName, setRomName] = useState<string | null>(null)
   const [romFingerprint, setRomFingerprint] = useState<string | null>(null)
   const [fast, setFast] = useState(false)
+  const [gameCode, setGameCode] = useState<string | null>(null)
+  // Goes up by one every time a game (re)starts, so other code knows the game's memory may have moved.
+  const [epoch, setEpoch] = useState(0)
 
   // Start the emulator once the screen (canvas) exists.
   useEffect(() => {
@@ -85,6 +88,8 @@ export function useEmulator(canvasRef: RefObject<HTMLCanvasElement | null>) {
       .then((m) => {
         if (cancelled) return
         emuRef.current = m
+        // Handy for testing in the browser console: window.__pk.bridge.u32(0x03005D8C)
+        ;(window as unknown as { __pk?: unknown }).__pk = { emu: m, bridge: memoryBridge }
         // We handle the keyboard ourselves (so the keys match your layout), so switch off the built-in keys.
         m.toggleInput(false)
         // Whenever the game saves, copy the save into browser storage a moment later.
@@ -126,7 +131,11 @@ export function useEmulator(canvasRef: RefObject<HTMLCanvasElement | null>) {
     setBusy(true)
     setError(null)
     try {
-      const fp = await fingerprintOf(file)
+      const buf = await file.arrayBuffer()
+      const fp = await fingerprintOf(buf)
+      // The 4 letters at 0xAC in the file say which Pokemon game this was built from (BPEE = Emerald).
+      const code =
+        buf.byteLength > 0xb0 ? String.fromCharCode(...new Uint8Array(buf, 0xac, 4)).replace(/[^\x20-\x7e]/g, '') : null
       await uploadWithTimeout((done) => m.uploadRom(file, done), 'Loading the game file')
       const ok = m.loadGame(`${m.filePaths().gamePath}/${file.name}`)
       if (!ok) throw new Error('The emulator did not accept that file. Is it a .gba game?')
@@ -135,6 +144,8 @@ export function useEmulator(canvasRef: RefObject<HTMLCanvasElement | null>) {
       setFast(false)
       setRomName(file.name)
       setRomFingerprint(fp)
+      setGameCode(code)
+      setEpoch((n) => n + 1)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load that game file.')
     } finally {
@@ -175,6 +186,7 @@ export function useEmulator(canvasRef: RefObject<HTMLCanvasElement | null>) {
         const ok = m.loadGame(`${m.filePaths().gamePath}/${romName}`)
         if (!ok) throw new Error('The game would not restart after loading the save.')
         m.toggleInput(false)
+        setEpoch((n) => n + 1)
         await m.FSSync()
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not load that save file.')
@@ -205,7 +217,12 @@ export function useEmulator(canvasRef: RefObject<HTMLCanvasElement | null>) {
     })
   }, [])
 
+  const getModule = useCallback(() => emuRef.current, [])
+
   return {
+    getModule,
+    gameCode,
+    epoch,
     ready,
     busy,
     error,

@@ -1,5 +1,3 @@
-import { CHARACTERS } from '../characters'
-import TrainerSprite from '../components/TrainerSprite'
 import RoomPanel from '../components/RoomPanel'
 import type { useRoom } from '../net/useRoom'
 import type { Profile } from '../state/profile'
@@ -8,12 +6,11 @@ interface Props {
   profile: Profile
   myRom: string | null
   room: ReturnType<typeof useRoom>
-  onPickCharacter: (id: number) => void
   onStart: () => void
 }
 
-// Page 3: choose your trainer, make or join a room, then head to the game.
-export default function Lobby({ profile, myRom, room, onPickCharacter, onStart }: Props) {
+// Page 3: make or join a room, then head to the game.
+export default function Lobby({ profile, myRom, room, onStart }: Props) {
   const connected = room.status === 'connected'
   const partner = room.partner
 
@@ -22,23 +19,14 @@ export default function Lobby({ profile, myRom, room, onPickCharacter, onStart }
       <div className="panel lobby-left">
         <div className="sec">
           <div className="sec-head">
-            <h2>Choose your trainer</h2>
+            <h2>How to play together</h2>
           </div>
-          <p className="lede">Your friend sees this character walking next to them.</p>
-          <div className="chars" role="group" aria-label="Trainers">
-            {CHARACTERS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className="char"
-                aria-pressed={profile.character === c.id}
-                onClick={() => onPickCharacter(c.id)}
-              >
-                <TrainerSprite character={c.id} height={88} />
-                <span className="char-name">{c.name}</span>
-              </button>
-            ))}
-          </div>
+          <ol className="howto">
+            <li>One of you makes a room and shares the code.</li>
+            <li>The other types the code to join.</li>
+            <li>Both of you press Start game and load the same game file.</li>
+          </ol>
+          <p className="lede">Your game file stays on your device. It is never uploaded.</p>
         </div>
       </div>
 
@@ -49,13 +37,17 @@ export default function Lobby({ profile, myRom, room, onPickCharacter, onStart }
           </div>
           <div className="party">
             <div className="slot filled">
-              <TrainerSprite character={profile.character} height={64} />
+              <span className="empty-mark" aria-hidden="true">
+                {profile.name.slice(0, 1).toUpperCase()}
+              </span>
               <strong>{profile.name}</strong>
               <span className="state">You</span>
             </div>
             {partner ? (
               <div className="slot filled friend">
-                <TrainerSprite character={partner.character} height={64} />
+                <span className="empty-mark" aria-hidden="true">
+                  {partner.name.slice(0, 1).toUpperCase()}
+                </span>
                 <strong>{partner.name}</strong>
                 <span className="state ok">Ready to play</span>
               </div>

@@ -1,4 +1,3 @@
-import TrainerSprite from '../components/TrainerSprite'
 
 interface Props {
   onStart: () => void
@@ -40,10 +39,6 @@ export default function Intro({ onStart }: Props) {
           <div className="art-screen">
             <div className="art-sky" />
             <div className="art-ground" />
-            <div className="art-sprites">
-              <TrainerSprite character={0} height={96} />
-              <TrainerSprite character={1} height={96} />
-            </div>
             <span className="art-note">Game artwork goes here</span>
           </div>
         </div>

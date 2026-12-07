@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useEmulator } from './hooks/useEmulator'
 import { useRoom } from './net/useRoom'
-import { characterById } from './characters'
 import { loadProfile, saveProfile } from './state/profile'
 import type { Profile } from './state/profile'
-import TrainerSprite from './components/TrainerSprite'
 import Intro from './pages/Intro'
 import SignIn from './pages/SignIn'
 import Lobby from './pages/Lobby'
 import Game from './pages/Game'
+import { useCoop } from './coop/useCoop'
 
 type Step = 'intro' | 'signin' | 'lobby' | 'game'
 const STEPS: Step[] = ['intro', 'signin', 'lobby', 'game']
@@ -45,7 +44,13 @@ export default function App() {
   const room = useRoom({
     name: profile?.name ?? 'Player',
     rom: emu.romFingerprint,
-    character: profile?.character ?? 0,
+  })
+
+  const coop = useCoop({
+    emu,
+    room,
+    active: step === 'game',
+    name: profile?.name ?? 'Player',
   })
 
   // The game only runs (and makes sound) while the game page is showing.
@@ -54,17 +59,10 @@ export default function App() {
   }, [step, romName, setPaused])
 
   const signIn = (name: string) => {
-    const p: Profile = { name, character: profile?.character ?? 0 }
+    const p: Profile = { name }
     saveProfile(p)
     setProfile(p)
     go('lobby')
-  }
-
-  const pickCharacter = (id: number) => {
-    if (!profile) return
-    const p = { ...profile, character: id }
-    saveProfile(p)
-    setProfile(p)
   }
 
   const signOut = () => {
@@ -95,9 +93,7 @@ export default function App() {
         {profile && step !== 'intro' && step !== 'signin' && (
           <div className="bar-right">
             <span className="chip">
-              <TrainerSprite character={profile.character} height={26} />
               {profile.name}
-              <span className="chip-sub">{characterById(profile.character).name}</span>
             </span>
             <button type="button" className="linkbtn" onClick={signOut}>
               Sign out
@@ -113,12 +109,11 @@ export default function App() {
           profile={profile}
           myRom={emu.romFingerprint}
           room={room}
-          onPickCharacter={pickCharacter}
           onStart={() => go('game')}
         />
       )}
 
-      <Game hidden={step !== 'game'} canvasRef={canvasRef} emu={emu} room={room} onBackToLobby={() => go('lobby')} />
+      <Game hidden={step !== 'game'} canvasRef={canvasRef} emu={emu} room={room} coop={coop} onBackToLobby={() => go('lobby')} />
     </div>
   )
 }

@@ -3,6 +3,7 @@ import Peer from 'peerjs'
 import type { DataConnection } from 'peerjs'
 import { isNetMessage } from './messages'
 import type { NetMessage } from './messages'
+import type { ReceivedPresence } from '../coop/types'
 
 // Room codes look like PK-7429. Under the hood the room's address is "pkcoop-7429".
 // PeerJS's free public "matchmaker" is only used for the first hello; after that,
@@ -14,7 +15,6 @@ export type RoomStatus = 'idle' | 'starting' | 'waiting' | 'joining' | 'connecte
 export interface Partner {
   name: string
   rom: string | null
-  character: number
 }
 
 const randomDigits = () => String(Math.floor(1000 + Math.random() * 9000))
@@ -27,7 +27,7 @@ export function parseCode(input: string): string | null {
 
 export const formatCode = (digits: string) => `PK-${digits}`
 
-export function useRoom(info: { name: string; rom: string | null; character: number }) {
+export function useRoom(info: { name: string; rom: string | null }) {
   const [status, setStatus] = useState<RoomStatus>('idle')
   const [code, setCode] = useState<string | null>(null)
   const [role, setRole] = useState<'host' | 'guest' | null>(null)
@@ -42,6 +42,10 @@ export function useRoom(info: { name: string; rom: string | null; character: num
   const joinTimer = useRef<number | undefined>(undefined)
   const roleRef = useRef<'host' | 'guest' | null>(null)
   const infoRef = useRef(info)
+  // Where your friend is in the game. A ref (not state) because it changes ~20 times a second
+  // and we do not want the whole page to redraw each time.
+  const partnerPresence = useRef<ReceivedPresence | null>(null)
+  const presenceCount = useRef(0)
 
   useEffect(() => {
     infoRef.current = info
@@ -57,14 +61,13 @@ export function useRoom(info: { name: string; rom: string | null; character: num
       type: 'hello',
       name: infoRef.current.name,
       rom: infoRef.current.rom,
-      character: infoRef.current.character,
     })
   }, [send])
 
   // If you change your name or load a game after connecting, tell your partner.
   useEffect(() => {
     if (status === 'connected') sendHello()
-  }, [info.name, info.rom, info.character, status, sendHello])
+  }, [info.name, info.rom, status, sendHello])
 
   const stopTimers = () => {
     window.clearInterval(pingTimer.current)
@@ -83,6 +86,7 @@ export function useRoom(info: { name: string; rom: string | null; character: num
     setRole(null)
     setPartner(null)
     setLatency(null)
+    partnerPresence.current = null
   }, [])
 
   const wireConnection = useCallback(
@@ -101,7 +105,7 @@ export function useRoom(info: { name: string; rom: string | null; character: num
         if (!isNetMessage(data)) return
         switch (data.type) {
           case 'hello':
-            setPartner({ name: data.name, rom: data.rom, character: data.character ?? 0 })
+            setPartner({ name: data.name, rom: data.rom })
             break
           case 'ping':
             send({ type: 'pong', t: data.t })
@@ -109,6 +113,13 @@ export function useRoom(info: { name: string; rom: string | null; character: num
           case 'pong':
             setLatency(Math.round(performance.now() - data.t))
             break
+          case 'presence': {
+            const { type: _t, ...p } = data
+            void _t
+            partnerPresence.current = { ...p, receivedAt: performance.now() }
+            presenceCount.current++
+            break
+          }
           case 'wave':
             setWavedAt(Date.now())
             break
@@ -118,6 +129,7 @@ export function useRoom(info: { name: string; rom: string | null; character: num
       conn.on('close', () => {
         window.clearInterval(pingTimer.current)
         connRef.current = null
+        partnerPresence.current = null
         setPartner(null)
         setLatency(null)
         if (roleRef.current === 'host') {
@@ -214,5 +226,5 @@ export function useRoom(info: { name: string; rom: string | null; character: num
   // Close everything if the page is closed.
   useEffect(() => teardown, [teardown])
 
-  return { status, code, role, partner, latency, wavedAt, error, createRoom, joinRoom, leaveRoom: teardown, sendWave, send }
+  return { status, code, role, partner, latency, wavedAt, error, createRoom, joinRoom, leaveRoom: teardown, sendWave, send, partnerPresence, presenceCount }
 }

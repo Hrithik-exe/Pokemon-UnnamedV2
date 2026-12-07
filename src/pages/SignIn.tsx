@@ -21,7 +21,7 @@ export default function SignIn({ initialName, onSubmit }: Props) {
         }}
       >
         <h2>Sign in</h2>
-        <p className="lede">Pick the name your friend will see above your character.</p>
+        <p className="lede">Pick the name your friend will see.</p>
 
         <label className="field">
           <span>Trainer name</span>

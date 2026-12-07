@@ -2,7 +2,6 @@
 // Real sign-in can be added later without changing the pages that use this.
 export interface Profile {
   name: string
-  character: number
 }
 
 const KEY = 'pk-profile'
@@ -13,7 +12,7 @@ export function loadProfile(): Profile | null {
     if (!raw) return null
     const p = JSON.parse(raw) as Partial<Profile>
     if (typeof p.name === 'string' && p.name.trim()) {
-      return { name: p.name.trim().slice(0, 12), character: Number.isInteger(p.character) ? (p.character as number) : 0 }
+      return { name: p.name.trim().slice(0, 12) }
     }
   } catch {
     /* ignore a broken or blocked save */

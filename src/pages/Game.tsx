@@ -5,14 +5,21 @@ import { useKeyboard } from '../hooks/useKeyboard'
 import type { useRoom } from '../net/useRoom'
 import { formatCode } from '../net/useRoom'
 import ShellControls from '../components/ShellControls'
+import PartnerOverlay from '../coop/PartnerOverlay'
+import type { useCoop } from '../coop/useCoop'
+import type { BaseChoice } from '../config/romMemoryMap'
 
 interface Props {
   hidden: boolean
   canvasRef: RefObject<HTMLCanvasElement | null>
   emu: ReturnType<typeof useEmulator>
   room: ReturnType<typeof useRoom>
+  coop: ReturnType<typeof useCoop>
   onBackToLobby: () => void
 }
+
+const stats_same = (c: ReturnType<typeof useCoop>) =>
+  !!c.stats.own && c.stats.partnerMap === `${c.stats.own.mapBank}:${c.stats.own.mapNum}`
 
 const readWasd = () => {
   try {
@@ -24,8 +31,9 @@ const readWasd = () => {
 
 // Page 4: the console. This page stays mounted (just hidden) so the game keeps its place
 // and the room connection is never interrupted when you move between pages.
-export default function Game({ hidden, canvasRef, emu, room, onBackToLobby }: Props) {
+export default function Game({ hidden, canvasRef, emu, room, coop, onBackToLobby }: Props) {
   const romInput = useRef<HTMLInputElement>(null)
+  const mapInput = useRef<HTMLInputElement>(null)
   const savInput = useRef<HTMLInputElement>(null)
   const [wasd, setWasd] = useState(readWasd)
   const [dragging, setDragging] = useState(false)
@@ -116,6 +124,13 @@ export default function Game({ hidden, canvasRef, emu, room, onBackToLobby }: Pr
                 onDrop={onDrop}
               >
                 <canvas ref={canvasRef} className="gba-canvas" />
+                <PartnerOverlay
+                  hidden={hidden}
+                  enabled={connected && coop.link.status === 'ok' && coop.sameGame}
+                  own={coop.ownPresence}
+                  ownMover={coop.ownMover}
+                  partner={room.partnerPresence}
+                />
                 {!emu.romName && (
                   <div className="screen-overlay">
                     {emu.ready ? (
@@ -179,6 +194,82 @@ export default function Game({ hidden, canvasRef, emu, room, onBackToLobby }: Pr
           </div>
         </section>
 
+        <section className="sec" aria-label="Co-op link">
+          <div className="sec-head">
+            <h2>Co-op link</h2>
+          </div>
+          <p className="coop-line">
+            <span className={`coop-dot ${coop.link.status}`} />
+            <span>{coop.link.message || 'Load a game to start.'}</span>
+          </p>
+          <p className="coop-line">
+            <span className={`coop-dot ${connected && stats_same(coop) ? 'ok' : connected ? 'searching' : ''}`} />
+            <span>{coop.partnerStatus}</span>
+          </p>
+          {connected && emu.romFingerprint && room.partner?.rom && !coop.sameGame && (
+            <p className="warn coop-line">
+              You and your friend have different game files, so your friend will not appear on your screen.
+            </p>
+          )}
+          {coop.link.status === 'failed' && (
+            <div className="row">
+              <button type="button" className="btn" onClick={coop.retry}>
+                Try again
+              </button>
+            </div>
+          )}
+          <details className="coop-more">
+            <summary>Details and settings</summary>
+            <div className="coop-table">
+              <b />
+              <b>You</b>
+              <b>Friend</b>
+              <b>Map</b>
+              <span>{coop.stats.own ? `${coop.stats.own.mapBank}:${coop.stats.own.mapNum}` : '-'}</span>
+              <span>{coop.stats.partnerMap ?? '-'}</span>
+              <b>Tile</b>
+              <span>{coop.stats.own ? `${coop.stats.own.x}, ${coop.stats.own.y}` : '-'}</span>
+              <span>{coop.stats.partnerXY ?? '-'}</span>
+              <b>Facing</b>
+              <span>{coop.stats.own?.facing ?? '-'}</span>
+              <span>{coop.stats.partnerFacing ?? '-'}</span>
+              <b>Doing</b>
+              <span>{coop.stats.own?.state ?? '-'}</span>
+              <span>{coop.stats.partnerState ?? '-'}</span>
+              <b>Updates</b>
+              <span />
+              <span>{coop.stats.packetsPerSec}/s</span>
+            </div>
+            <p className="lede">Addresses: {coop.mapLabel}</p>
+            <label className="check">
+              <input type="checkbox" checked={coop.inject} onChange={(e) => coop.setInject(e.target.checked)} />
+              Experimental: let the game itself show your friend
+            </label>
+            {coop.inject && <p className="lede">{coop.injectNote || 'Starting...'}</p>}
+            <select
+              aria-label="Which game is this built from"
+              value={coop.base}
+              onChange={(e) => {
+                coop.setBase(e.target.value as BaseChoice)
+                coop.retry()
+              }}
+            >
+              <option value="auto">Detect the game automatically</option>
+              <option value="emerald">Treat as Emerald</option>
+              <option value="firered">Treat as FireRed / LeafGreen</option>
+            </select>
+            <div className="row">
+              <button type="button" className="btn" onClick={() => mapInput.current?.click()}>
+                Load .map file
+              </button>
+              <button type="button" className="btn" disabled={!emu.romName} onClick={coop.retry}>
+                Reconnect
+              </button>
+            </div>
+            {coop.mapNote && <p className="lede">{coop.mapNote}</p>}
+          </details>
+        </section>
+
         <section className="sec" aria-label="Game">
           <div className="sec-head">
             <h2>Game</h2>
@@ -221,6 +312,17 @@ export default function Game({ hidden, canvasRef, emu, room, onBackToLobby }: Pr
       </aside>
 
       <input ref={romInput} type="file" accept=".gba,.agb,.bin" hidden onChange={onRomPicked} />
+      <input
+        ref={mapInput}
+        type="file"
+        accept=".map,.txt"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) void coop.loadMapFile(f)
+          e.target.value = ''
+        }}
+      />
       <input ref={savInput} type="file" accept=".sav" hidden onChange={onSavPicked} />
     </section>
   )
